@@ -9,8 +9,10 @@ on:
 
 jobs:
   sonarcloud:
-    name: SonarCloud
+    name: Build and Analyze with SonarCloud
     runs-on: ubuntu-latest
+    env:
+      BUILD_WRAPPER_OUT_DIR: build_wrapper_output_directory
 
     steps:
       - name: Checkout code
@@ -18,7 +20,32 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: SonarCloud Scan
+      - name: Set up CMake
+        run: sudo apt-get update && sudo apt-get install -y cmake build-essential
+
+      - name: Install SonarCloud Scanner
+        uses: SonarSource/sonarcloud-github-action@v2
+
+      - name: Run Build Wrapper and Build
+        run: |
+          mkdir -p build
+          cd build
+          # Configure the project
+          cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON ..
+          # Run the build-wrapper to collect compilation info
+          build-wrapper-linux-x86-64 --out-dir ${{ env.BUILD_WRAPPER_OUT_DIR }} cmake --build .
+
+      - name: Run SonarCloud Analysis
         uses: SonarSource/sonarcloud-github-action@v2
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.projectKey=MathHvn_cFS
+            -Dsonar.organization=mathhvn
+            -Dsonar.projectName="NASA cFS"
+            -Dsonar.projectVersion=1.0
+            -Dsonar.sources=.
+            -Dsonar.sourceEncoding=UTF-8
+            -Dsonar.cfamily.compile-commands=${{ env.BUILD_WRAPPER_OUT_DIR }}/compile_commands.json
+            -Dsonar.exclusions=**/build/**,**/docs/**,**/*.md,**/*.txt
