@@ -8,44 +8,42 @@ on:
     types: [opened, synchronize, reopened]
 
 jobs:
-  sonarcloud:
-    name: Build and Analyze with SonarCloud
-    runs-on: ubuntu-latest
+  build-and-analyze:
+    name: Build and Analyze cFS
+    runs-on: windows-latest
     env:
-      BUILD_WRAPPER_OUT_DIR: build_wrapper_output_directory
+      BUILD_WRAPPER_OUT_DIR: build_wrapper_output
 
     steps:
+      # 1️⃣ Récupérer le code
       - name: Checkout code
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Set up CMake
-        run: sudo apt-get update && sudo apt-get install -y cmake build-essential
+      # 2️⃣ Installer le Build Wrapper
+      - name: Install Build Wrapper
+        uses: SonarSource/sonarqube-scan-action/install-build-wrapper@v6
 
-      - name: Install SonarCloud Scanner
-        uses: SonarSource/sonarcloud-github-action@v2
-
-      - name: Run Build Wrapper and Build
+      # 3️⃣ Construire le projet avec Build Wrapper
+      - name: Run Build Wrapper
         run: |
-          mkdir -p build
-          cd build
-          # Configure the project
-          cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON ..
-          # Run the build-wrapper to collect compilation info
-          build-wrapper-linux-x86-64 --out-dir ${{ env.BUILD_WRAPPER_OUT_DIR }} cmake --build .
+          mkdir build
+          cmake -S . -B build
+          build-wrapper-win-x86-64.exe --out-dir ${{ env.BUILD_WRAPPER_OUT_DIR }} cmake --build build
 
-      - name: Run SonarCloud Analysis
-        uses: SonarSource/sonarcloud-github-action@v2
+      # 4️⃣ Lancer l'analyse SonarCloud
+      - name: SonarCloud Scan
+        uses: SonarSource/sonarqube-scan-action@v6
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: >
-            -Dsonar.projectKey=MathHvn_cFS
-            -Dsonar.organization=mathhvn
-            -Dsonar.projectName="NASA cFS"
-            -Dsonar.projectVersion=1.0
-            -Dsonar.sources=.
-            -Dsonar.sourceEncoding=UTF-8
-            -Dsonar.cfamily.compile-commands=${{ env.BUILD_WRAPPER_OUT_DIR }}/compile_commands.json
-            -Dsonar.exclusions=**/build/**,**/docs/**,**/*.md,**/*.txt
+            --define "sonar.projectKey=MathHvn_cFS"
+            --define "sonar.organization=mathhvn"
+            --define "sonar.projectName=NASA cFS"
+            --define "sonar.projectVersion=1.0"
+            --define "sonar.sources=."
+            --define "sonar.sourceEncoding=UTF-8"
+            --define "sonar.cfamily.build-wrapper-output=${{ env.BUILD_WRAPPER_OUT_DIR }}"
+            --define "sonar.exclusions=**/build/**,**/docs/**,**/*.md,**/*.txt"
