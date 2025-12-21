@@ -8,42 +8,62 @@ on:
     types: [opened, synchronize, reopened]
 
 jobs:
-  build-and-analyze:
-    name: Build and Analyze cFS
-    runs-on: windows-latest
+  build:
+    name: Build and analyze
+    runs-on: ubuntu-latest
+
     env:
-      BUILD_WRAPPER_OUT_DIR: build_wrapper_output
+      BUILD_WRAPPER_OUT_DIR: build_wrapper_output_directory
 
     steps:
-      # 1️⃣ Récupérer le code
-      - name: Checkout code
+      # 1️⃣ Checkout du code
+      - name: Checkout sources
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # 2️⃣ Installer le Build Wrapper
+      # 2️⃣ Initialiser les submodules (très important pour cfe, osal, psp)
+      - name: Initialize submodules
+        run: |
+          git submodule init
+          git submodule update
+
+      # 3️⃣ Installation des dépendances Linux
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake gcc g++ make \
+            libssl-dev uuid-dev libreadline-dev libncurses5-dev
+
+      # 4️⃣ Copier le Makefile et les définitions
+      - name: Copy Makefile and definitions
+        run: |
+          cp cfe/cmake/Makefile.sample Makefile
+          cp -r cfe/cmake/sample_defs sample_defs
+
+      # 5️⃣ Installation du build-wrapper SonarQube / SonarCloud
       - name: Install Build Wrapper
         uses: SonarSource/sonarqube-scan-action/install-build-wrapper@v6
 
-      # 3️⃣ Construire le projet avec Build Wrapper
+      # 6️⃣ Préparation du build
+      - name: Prepare build
+        run: |
+          make distclean || true
+          make SIMULATION=native prep
+
+      # 7️⃣ Compilation capturée par le build-wrapper
       - name: Run Build Wrapper
         run: |
-          mkdir build
-          cmake -S . -B build
-          build-wrapper-win-x86-64.exe --out-dir ${{ env.BUILD_WRAPPER_OUT_DIR }} cmake --build build
+          build-wrapper-linux-x86-64 \
+            --out-dir ${{ env.BUILD_WRAPPER_OUT_DIR }} \
+            make
 
-      # 4️⃣ Lancer l'analyse SonarCloud
+      # 8️⃣ Analyse SonarCloud
       - name: SonarCloud Scan
         uses: SonarSource/sonarqube-scan-action@v6
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           args: >
-            --define "sonar.projectKey=MathHvn_cFS"
-            --define "sonar.organization=mathhvn"
-            --define "sonar.projectName=NASA cFS"
-            --define "sonar.projectVersion=1.0"
-            --define "sonar.sources=."
-            --define "sonar.sourceEncoding=UTF-8"
-            --define "sonar.cfamily.build-wrapper-output=${{ env.BUILD_WRAPPER_OUT_DIR }}"
-            --define "sonar.exclusions=**/build/**,**/docs/**,**/*.md,**/*.txt"
+            --define sonar.cfamily.compile-commands=${{ env.BUILD_WRAPPER_OUT_DIR }}/compile_commands.json
